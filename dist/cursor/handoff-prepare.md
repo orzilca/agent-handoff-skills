@@ -2,27 +2,48 @@
 
 Capture the current session into a handoff file a fresh session can resume from.
 
-This skill only **writes** the file. Resuming is separate: the user starts a fresh session (a new chat), then runs /handoff-continue. Never claim the context was cleared — only the user can do that.
+## Scope — writing the file is the entire task
+
+- Write the handoff. Nothing else.
+- Do **not** start, finish, fix, tidy, or commit work you notice while gathering. Unfinished work goes in `next-steps`, not into the working tree.
+- Do **not** re-run tests, re-read files you already know, or re-verify the handoff after writing it. Report what this session actually established; mark anything unverified as unverified.
+- Resuming is a separate, explicit step the user takes: they start a fresh session (a new chat), then run /handoff-continue. Never claim the context was cleared — only the user can do that.
 
 ## Workflow
 
-1. **Gather from the conversation, not just the disk**: goal, what was done and why, dead ends, what broke, what's open.
+1. **Gather from the conversation, not just the disk**: goal, what was done and why, dead ends, what broke, what's open. The diff is on disk; the reasoning only exists in this context — that is the part worth saving.
 2. **Git state** — only if a git repo: `git status --short` and `git log --oneline -5` (single commands, no pipes). Otherwise skip.
 3. **Write the file** to `.handoff/{timestamp}-{slug}.md` in the format below.
    - `mkdir -p .handoff/` first. Timestamp: `date +%Y%m%d-%H%M%S`. Slug: 2-4 distinctive kebab-case words (/handoff-continue matches on it).
    - Project-local dir, not system temp — the path must survive the reset.
-4. **End your reply with the closing block** below.
+4. **End your reply with the closing block** below. No summary of the handoff's contents in chat — the file is the deliverable.
 
 ## Handoff format
 
-The file is read by an agent, not a human. Every token it wastes is context the next session loses. Rules:
+The file is read by an agent with **zero** memory of this session, not by a human. Every token it wastes is context the next session loses.
 
-- **Telegraphic style.** Fragments over sentences. No filler, no restating the obvious.
+- **Telegraphic.** Fragments over sentences. Cover the substance; no filler sections, no redundant summaries, no boilerplate, no restating the obvious.
 - **Reference, don't restate.** `path:line`, never pasted file contents.
-- **Omit any empty section.** No "N/A", no placeholder rows.
-- **Target ≤60 lines. Hard cap 100.**
 - **Why over what.** The diff shows what changed; record why, and what to watch out for.
+- **Omit any empty section.** No "N/A", no placeholder rows.
+- **Target ≤60 lines. Hard cap 100.** If it runs long, cut prose — never cut `next-steps`, `gotchas`, or `open-questions`.
 - **Redact secrets.** No keys, tokens, passwords, PII.
+
+Write like this:
+
+```
+- M src/router.ts:42 — limiter mounted on /v1/search only; export+bulk still open
+- sliding window — fixed-window doubles burst at boundary; rejected: token bucket (overkill)
+```
+
+Not like this:
+
+```
+- We modified the router file to add the rate limiting middleware. This was an
+  important change because it ensures that requests are properly limited.
+```
+
+### Template
 
 ```markdown
 # handoff: {slug}
@@ -46,6 +67,7 @@ goal: {1-2 sentences}
 
 ## verified
 - works: {behavior} — {how verified}
+- unverified: {thing} — {why not checked}
 - broken: {what} — {symptom}
 
 ## gotchas
@@ -62,7 +84,7 @@ goal: {1-2 sentences}
 
 ## Closing block (print this last)
 
-After writing the file, end your reply with exactly this, filled in:
+After writing the file, end your reply with exactly this, filled in — no extra commentary after it:
 
 ```
 Handoff written: .handoff/{timestamp}-{slug}.md
@@ -76,6 +98,7 @@ Or target this one explicitly: /handoff-continue {slug}
 
 ## Common mistakes
 
+- Doing "one last fix" before writing → the handoff no longer matches the tree. Write first; the next session does the work.
 - Padding the file with prose → the next session pays for every token. Telegraphic, always.
 - Summarizing only file changes → next session redoes abandoned approaches. Capture the why and the dead ends.
 - Claiming context is cleared → you can't; only the user can.

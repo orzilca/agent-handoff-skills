@@ -47,9 +47,15 @@ test('above threshold → emits additionalContext', () => {
   assert.equal(out.hookEventName, 'UserPromptSubmit');
   assert.match(out.additionalContext, /AskUserQuestion/);
   assert.match(out.additionalContext, /~2k tokens/);
-  assert.match(out.additionalContext, /Handoff, continue here/);
-  assert.match(out.additionalContext, /handoff-prep-continue/);
-  assert.match(out.additionalContext, /Handoff, resume elsewhere/);
+  assert.match(out.additionalContext, /Write a handoff/);
+  assert.match(out.additionalContext, /handoff-prepare/);
+  assert.match(out.additionalContext, /Keep going/);
+  assert.doesNotMatch(out.additionalContext, /prep-continue/);
+});
+
+test('nudge never tells the model to run a skill on its own', () => {
+  const out = parseNudge(run({ lines: [assistant(1500)] }));
+  assert.match(out.additionalContext, /Do not run either skill until the user picks/);
 });
 
 test('cache tokens count toward total', () => {

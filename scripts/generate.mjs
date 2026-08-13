@@ -39,10 +39,10 @@ for (const agent of AGENTS) {
   }
 }
 
-// Claude Code plugin: manifest + hooks (context nudge, auto-resume)
+// Claude Code plugin: manifest + context-nudge hook
 writeOut('dist/claude-plugin/.claude-plugin/plugin.json', json({
   name: 'handoff',
-  description: 'Session handoff: capture state before context degrades, resume in a fresh session. Offers a handoff automatically when context crosses a token threshold; can auto-resume after a clear.',
+  description: 'Session handoff: capture state before context degrades, load it in a fresh session. Offers a handoff automatically when context crosses a token threshold. Nothing runs without you asking.',
   version: pkg.version,
   license: pkg.license,
 }));
@@ -51,14 +51,7 @@ writeOut('dist/claude-plugin/hooks/hooks.json', json({
     UserPromptSubmit: [{
       hooks: [{
         type: 'command',
-        command: 'HANDOFF_PREPARE_CMD=/handoff:prepare HANDOFF_CONTINUE_CMD=/handoff:continue HANDOFF_PREPC_CMD=/handoff:prep-continue node "${CLAUDE_PLUGIN_ROOT}/hooks/context-nudge.mjs"',
-        timeout: 10,
-      }],
-    }],
-    SessionStart: [{
-      hooks: [{
-        type: 'command',
-        command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/session-start-resume.mjs"',
+        command: 'HANDOFF_PREPARE_CMD=/handoff:prepare HANDOFF_CONTINUE_CMD=/handoff:continue node "${CLAUDE_PLUGIN_ROOT}/hooks/context-nudge.mjs"',
         timeout: 10,
       }],
     }],
@@ -67,17 +60,14 @@ writeOut('dist/claude-plugin/hooks/hooks.json', json({
 for (const target of ['dist/claude-plugin/hooks', 'dist/claude/hooks']) {
   mkdirSync(join(root, target), { recursive: true });
   copyFileSync(join(srcDir, 'hooks/context-nudge.mjs'), join(root, target, 'context-nudge.mjs'));
-  copyFileSync(join(srcDir, 'hooks/session-start-resume.mjs'), join(root, target, 'session-start-resume.mjs'));
-  count += 2;
+  count++;
 }
 
 // Short-command aliases (Claude Code command files: prompt that invokes the skill)
 const cmdAlias = (skillRef, description) =>
   `---\ndescription: ${description}\n---\n\nInvoke the ${skillRef} skill now, with arguments: $ARGUMENTS\n`;
 writeOut('dist/claude/commands/handoff-prep.md', cmdAlias('handoff-prepare', 'Alias for /handoff-prepare'));
-writeOut('dist/claude/commands/handoff-prepc.md', cmdAlias('handoff-prep-continue', 'Alias for /handoff-prep-continue'));
 writeOut('dist/claude-plugin/commands/prep.md', cmdAlias('prepare (from the handoff plugin)', 'Alias for /handoff:prepare'));
-writeOut('dist/claude-plugin/commands/prepc.md', cmdAlias('prep-continue (from the handoff plugin)', 'Alias for /handoff:prep-continue'));
 
 // Marketplace manifest so `/plugin marketplace add orzilca/agent-handoff-skills` works
 writeOut('.claude-plugin/marketplace.json', json({
@@ -86,7 +76,7 @@ writeOut('.claude-plugin/marketplace.json', json({
   plugins: [{
     name: 'handoff',
     source: './dist/claude-plugin',
-    description: 'Capture a session to a handoff file and resume it in a fresh session; auto-offers a handoff when context gets large.',
+    description: 'Capture a session to a handoff file and load it in a fresh session; auto-offers a handoff when context gets large.',
   }],
 }));
 

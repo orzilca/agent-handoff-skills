@@ -2,7 +2,7 @@
 generated: 20260214-091455
 goal: Per-user rate limiting on the public REST API (100 req/min per API key, sliding window) so one client can't exhaust the DB pool.
 
-> Example of what `/handoff-prepare` produces. A fresh session loads it with `/handoff-continue` and resumes at next-steps.
+> Example of what `/handoff-prepare` produces. A fresh session loads it with `/handoff-continue`, which briefs you on this state and then waits for your go-ahead.
 
 ## next-steps  <!-- resume here -->
 1. Mount limiter on `/v1/export` and `/v1/bulk` in `src/router.ts` (mirror `/v1/search` at :42).
