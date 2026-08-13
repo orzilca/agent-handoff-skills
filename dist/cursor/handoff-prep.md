@@ -6,7 +6,7 @@ Capture the current session into a handoff file a fresh session can resume from.
 
 - Write the handoff. Nothing else.
 - Do **not** start, finish, fix, tidy, or commit work you notice while gathering. Unfinished work goes in `next-steps`, not into the working tree.
-- Do **not** re-run tests, re-read files you already know, or re-verify the handoff after writing it. Report what this session actually established; mark anything unverified as unverified.
+- Do **not** re-run tests, re-read files you already know, or re-verify the handoff after writing it. (Confirming a `path:line` you're about to cite is fine — a wrong line number costs the next session more than the lookup costs you.) Report what this session actually established; mark anything unverified as unverified.
 - Resuming is a separate, explicit step the user takes: they start a fresh session (a new chat), then run /handoff-continue. Never claim the context was cleared — only the user can do that.
 
 ## Workflow

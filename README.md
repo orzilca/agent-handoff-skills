@@ -132,6 +132,7 @@ Thresholds are **absolute tokens, not a percentage** — degradation tracks tota
 ```sh
 export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 200000,400000)
 export HANDOFF_NUDGE_TOKENS=250000          # a single tier
+export HANDOFF_NUDGE_TOKENS=0               # off, without uninstalling the hook
 ```
 
 Fail-safe by design: if the transcript format changes or anything errors, the hook exits silently and you simply don't get a nudge — your session is never affected.

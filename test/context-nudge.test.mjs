@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -137,6 +137,22 @@ test('crossing both tiers at once fires only the higher nudge', () => {
   const out = parseNudge(run({ lines: [assistant(5000)], threshold: [1000, 2000] })).additionalContext;
   assert.match(out, /crossed 2k/);
   assert.equal(run({ lines: [assistant(6000)], threshold: [1000, 2000] }), '');
+});
+
+test('a first-ever nudge never claims an earlier offer was made', () => {
+  // hook installed mid-session, or state reaped from tmp: tier 2 with nothing fired
+  const out = parseNudge(run({ lines: [assistant(5000)], threshold: [1000, 2000] })).additionalContext;
+  assert.doesNotMatch(out, /already offered|well past the point/);
+});
+
+test('a v1.x state file does not suppress nudges', () => {
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, 's1.nudged'), '180000'); // pre-2.0 format: a token count
+  assert.match(run({ lines: [assistant(1500)] }), /additionalContext/);
+});
+
+test('HANDOFF_NUDGE_TOKENS=0 disables the nudge', () => {
+  assert.equal(run({ lines: [assistant(999999)], threshold: 0 }), '');
 });
 
 test('dropping below the first tier re-arms both', () => {
