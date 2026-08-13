@@ -7,7 +7,7 @@
     {
       "name": "handoff",
       "source": "./dist/claude-plugin",
-      "description": "Capture a session to a handoff file and resume it in a fresh session; auto-offers a handoff when context gets large."
+      "description": "Capture a session to a handoff file and load it in a fresh session; auto-offers a handoff when context gets large."
     }
   ]
 }

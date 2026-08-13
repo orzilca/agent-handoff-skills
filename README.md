@@ -5,21 +5,26 @@
 Works across coding agents: **Claude Code, Codex CLI, Cursor, Gemini CLI, and Grok Build.**
 
 - **`handoff-prepare`** (alias `handoff-prep`) — captures the current session (goal, changes, decisions, gotchas, next steps) into a lean, machine-readable file under the shared `.handoff/` dir.
-- **`handoff-continue`** — loads a handoff file in a fresh session and resumes from its `next-steps`.
-- **`handoff-prep-continue`** (alias `handoff-prepc`, Claude Code) — prepare **+** auto-resume: after you `/clear`, the next session loads the handoff by itself.
+- **`handoff-continue`** — loads a handoff file in a fresh session, briefs you on where things stand, and **stops**.
 - **Auto context detection** *(optional, Claude Code + Cursor)* — a hook watches context size and offers a handoff before quality degrades. You still decide; nothing runs automatically.
 
 ```
 /handoff-prepare        # context getting big? dump the state to a file
                         # start a fresh session (however your agent does it)
-/handoff-continue       # the fresh session picks up right where you left off
+/handoff-continue       # the fresh session reports where you left off — then waits for you
 ```
 
 All agents share one project-local **`.handoff/`** dir — prepare in one CLI, continue in another (Claude Code → Codex, Cursor → Claude Code, any direction).
 
 👉 **[See what a handoff file looks like →](examples/sample-handoff.md)**
 
-Capture and resume are **separate, explicit commands** — the hooks only *suggest* a handoff or resume one you explicitly armed; the session reset itself is always yours. You stay in control.
+### The agent never resumes on its own
+
+`handoff-continue` **loads and reports. It does not execute.** It reads the handoff, prints the goal, the current state, the proposed next steps, the gotchas and the open questions — then ends its turn and waits. No edits, no builds, no test runs, no "just starting step 1".
+
+The handoff's `next-steps` is a record of what the *previous* session intended, not a command to the new one. Running `/handoff-continue` means *show me where I left off* — deciding what actually happens next is always your call, in your own words, after you've seen the briefing.
+
+Capture and resume are **separate, explicit commands**; the context hook only *suggests* a handoff and won't run one for you; the session reset itself is always yours.
 
 ## Why
 
@@ -45,24 +50,22 @@ npm test         # regenerate dist/, verify outputs, run hook unit tests
 /plugin install handoff@agent-handoff-skills
 ```
 
-Commands are namespaced: `/handoff:prepare`, `/handoff:continue`, `/handoff:prep-continue` — with short aliases `/handoff:prep` and `/handoff:prepc`. The plugin registers two hooks:
+Commands are namespaced: `/handoff:prepare` and `/handoff:continue` — with the short alias `/handoff:prep`. The plugin registers one hook:
 
-- `UserPromptSubmit` — measures context from the session transcript; once it crosses **150k tokens** (configurable, see below) Claude asks whether to hand off now: *continue here* (auto-resume), *resume elsewhere*, or *keep going*.
-- `SessionStart` — if `/handoff:prep-continue` armed auto-resume, the next fresh session in the project loads the handoff automatically (marker is consumed once and expires after 15 min; `HANDOFF_RESUME_TTL_SECONDS` to tune).
+- `UserPromptSubmit` — measures context from the session transcript; at **200k tokens** and again at **400k** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
 
 ### Claude Code — manual (skills only)
 
 ```sh
-cp -R dist/claude/handoff-prepare       ~/.claude/skills/
-cp -R dist/claude/handoff-continue      ~/.claude/skills/
-cp -R dist/claude/handoff-prep-continue ~/.claude/skills/
-mkdir -p ~/.claude/commands && cp dist/claude/commands/*.md ~/.claude/commands/   # /handoff-prep, /handoff-prepc aliases
+cp -R dist/claude/handoff-prepare  ~/.claude/skills/
+cp -R dist/claude/handoff-continue ~/.claude/skills/
+mkdir -p ~/.claude/commands && cp dist/claude/commands/*.md ~/.claude/commands/   # /handoff-prep alias
 ```
 
-Optional auto-detection + auto-resume without the plugin: copy the hook scripts and register them in `~/.claude/settings.json`:
+Optional auto-detection without the plugin: copy the hook script and register it in `~/.claude/settings.json`:
 
 ```sh
-mkdir -p ~/.claude/hooks && cp dist/claude/hooks/*.mjs ~/.claude/hooks/
+mkdir -p ~/.claude/hooks && cp dist/claude/hooks/context-nudge.mjs ~/.claude/hooks/
 ```
 
 ```json
@@ -70,9 +73,6 @@ mkdir -p ~/.claude/hooks && cp dist/claude/hooks/*.mjs ~/.claude/hooks/
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/context-nudge.mjs\"", "timeout": 10 }] }
-    ],
-    "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "node \"$HOME/.claude/hooks/session-start-resume.mjs\"", "timeout": 10 }] }
     ]
   }
 }
@@ -123,12 +123,16 @@ Restart your agent (or start a new session) so it picks up the new commands.
 
 ## Auto-detection: how it works and how to tune it
 
-The Claude Code hook reads the session transcript's token usage after each prompt. Past the threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to hand off. Decline and it stays quiet for the rest of the session; it re-arms if usage drops (e.g. after compaction or a handoff).
+The Claude Code hook reads the session transcript's token usage after each prompt. When usage crosses a threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to write a handoff now — and not to run anything until you answer.
 
-The threshold is **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so 150k is the right trigger on a 200k *and* a 1M window. Tune it with an environment variable:
+There are **two tiers, and each fires at most once**: an offer at **200k tokens**, and a single escalated reminder at **400k** for sessions that kept going. Decline the first and it stays quiet until 400k; decline that and it's silent for the rest of the session. Both re-arm if usage drops back under 200k (e.g. after compaction or a handoff).
+
+Thresholds are **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so the same numbers apply on a 200k *and* a 1M window. Tune with a comma-separated environment variable:
 
 ```sh
-export HANDOFF_NUDGE_TOKENS=120000   # nudge earlier (default: 150000)
+export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 200000,400000)
+export HANDOFF_NUDGE_TOKENS=250000          # a single tier
+export HANDOFF_NUDGE_TOKENS=0               # off, without uninstalling the hook
 ```
 
 Fail-safe by design: if the transcript format changes or anything errors, the hook exits silently and you simply don't get a nudge — your session is never affected.
@@ -147,14 +151,21 @@ Fail-safe by design: if the transcript format changes or anything errors, the ho
 /handoff-continue path/to/handoff.md   # or by explicit path
 ```
 
-Continuing in the **same** Claude Code session flow? Skip the second command entirely:
-
-```
-/handoff-prepc            # prepare + arm auto-resume (plugin: /handoff:prepc)
-/clear                    # the fresh session loads the handoff on its own
-```
+`/handoff-continue` ends with a briefing and a stop — it tells you what's done, what's next and what to watch for, then waits. Reply with which step to take (or something else entirely) and work starts there.
 
 All handoffs land in the project-local **`.handoff/`** dir, shared by every agent — so "prepare in Claude Code, continue in Codex" is just running the continue command there. (Handoffs written by v1.1 and earlier live in the old per-agent dirs; `handoff-continue` still finds those.) Add `.handoff/` to your `.gitignore` unless you want handoffs in the repo.
+
+## Upgrading from 1.x
+
+**`handoff-prep-continue` (`/handoff-prepc`) and its `SessionStart` auto-resume hook are gone.** They armed a marker that made the next session load a handoff and start working on it by itself — the one behavior this project should never have had. Use `handoff-prepare`, then `handoff-continue` in the fresh session.
+
+Plugin users get this on `/plugin update`. Manual installs should clean up the leftovers:
+
+```sh
+rm -rf ~/.claude/skills/handoff-prep-continue ~/.claude/commands/handoff-prepc.md ~/.claude/hooks/session-start-resume.mjs
+```
+
+Then drop the `SessionStart` block from `~/.claude/settings.json`. Existing handoff files are unchanged and still load.
 
 ## License
 

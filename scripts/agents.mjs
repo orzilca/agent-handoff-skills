@@ -5,7 +5,6 @@ const common = (legacyDir, args, fresh) => ({
   FRESH_SESSION: fresh,
   PREPARE_CMD: '/handoff-prepare',
   CONTINUE_CMD: '/handoff-continue',
-  PREPC_CMD: '/handoff-prep-continue',
 });
 
 export const AGENTS = [
@@ -23,7 +22,6 @@ export const AGENTS = [
       ...common('.claude/tmp/handoff/', '$ARGUMENTS', '/clear'),
       PREPARE_CMD: '/handoff:prepare',
       CONTINUE_CMD: '/handoff:continue',
-      PREPC_CMD: '/handoff:prep-continue',
     },
     shortName: (name) => name.replace(/^handoff-/, ''),
     outPath(name) {

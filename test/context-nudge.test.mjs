@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -27,10 +27,13 @@ function run({ lines, sessionId = 's1', threshold = 1000, transcriptPath, stdin 
     path = join(dir, 'transcript.jsonl');
     writeFileSync(path, lines.join('\n') + '\n');
   }
+  const env = { ...process.env, HANDOFF_NUDGE_STATE_DIR: stateDir };
+  if (threshold === null) delete env.HANDOFF_NUDGE_TOKENS;
+  else env.HANDOFF_NUDGE_TOKENS = [].concat(threshold).join(',');
   const res = spawnSync(process.execPath, [script], {
     input: stdin ?? JSON.stringify({ session_id: sessionId, transcript_path: path }),
     encoding: 'utf8',
-    env: { ...process.env, HANDOFF_NUDGE_TOKENS: String(threshold), HANDOFF_NUDGE_STATE_DIR: stateDir },
+    env,
   });
   assert.equal(res.status, 0, 'hook must always exit 0');
   return res.stdout.trim();
@@ -47,9 +50,15 @@ test('above threshold → emits additionalContext', () => {
   assert.equal(out.hookEventName, 'UserPromptSubmit');
   assert.match(out.additionalContext, /AskUserQuestion/);
   assert.match(out.additionalContext, /~2k tokens/);
-  assert.match(out.additionalContext, /Handoff, continue here/);
-  assert.match(out.additionalContext, /handoff-prep-continue/);
-  assert.match(out.additionalContext, /Handoff, resume elsewhere/);
+  assert.match(out.additionalContext, /Write a handoff/);
+  assert.match(out.additionalContext, /handoff-prepare/);
+  assert.match(out.additionalContext, /Keep going/);
+  assert.doesNotMatch(out.additionalContext, /prep-continue/);
+});
+
+test('nudge never tells the model to run a skill on its own', () => {
+  const out = parseNudge(run({ lines: [assistant(1500)] }));
+  assert.match(out.additionalContext, /Do not run either skill until the user picks/);
 });
 
 test('cache tokens count toward total', () => {
@@ -104,4 +113,51 @@ test('no usage entries at all → silent', () => {
 test('threshold env override respected', () => {
   assert.equal(run({ lines: [assistant(150000)], threshold: 200000 }), '');
   assert.match(run({ lines: [assistant(150000)], threshold: 100000 }), /additionalContext/);
+});
+
+test('defaults to 200k then 400k', () => {
+  assert.equal(run({ lines: [assistant(199000)], threshold: null }), '');
+  assert.match(parseNudge(run({ lines: [assistant(210000)], threshold: null })).additionalContext, /crossed 200k/);
+  assert.equal(run({ lines: [assistant(399000)], threshold: null }), '', 'no second nudge below 400k');
+  assert.match(parseNudge(run({ lines: [assistant(410000)], threshold: null })).additionalContext, /crossed 400k/);
+});
+
+test('second tier nudges again, escalated', () => {
+  const t = [1000, 2000];
+  assert.match(parseNudge(run({ lines: [assistant(1500)], threshold: t })).additionalContext, /crossed 1k/);
+  assert.equal(run({ lines: [assistant(1900)], threshold: t }), '', 'silent between tiers');
+  const second = parseNudge(run({ lines: [assistant(2500)], threshold: t })).additionalContext;
+  assert.match(second, /crossed 2k/);
+  assert.match(second, /well past the point/);
+  assert.match(second, /AskUserQuestion/);
+  assert.equal(run({ lines: [assistant(9000)], threshold: t }), '', 'top tier fires once');
+});
+
+test('crossing both tiers at once fires only the higher nudge', () => {
+  const out = parseNudge(run({ lines: [assistant(5000)], threshold: [1000, 2000] })).additionalContext;
+  assert.match(out, /crossed 2k/);
+  assert.equal(run({ lines: [assistant(6000)], threshold: [1000, 2000] }), '');
+});
+
+test('a first-ever nudge never claims an earlier offer was made', () => {
+  // hook installed mid-session, or state reaped from tmp: tier 2 with nothing fired
+  const out = parseNudge(run({ lines: [assistant(5000)], threshold: [1000, 2000] })).additionalContext;
+  assert.doesNotMatch(out, /already offered|well past the point/);
+});
+
+test('a v1.x state file does not suppress nudges', () => {
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, 's1.nudged'), '180000'); // pre-2.0 format: a token count
+  assert.match(run({ lines: [assistant(1500)] }), /additionalContext/);
+});
+
+test('HANDOFF_NUDGE_TOKENS=0 disables the nudge', () => {
+  assert.equal(run({ lines: [assistant(999999)], threshold: 0 }), '');
+});
+
+test('dropping below the first tier re-arms both', () => {
+  const t = [1000, 2000];
+  assert.match(run({ lines: [assistant(2500)], threshold: t }), /additionalContext/);
+  assert.equal(run({ lines: [assistant(100)], threshold: t }), '');
+  assert.match(parseNudge(run({ lines: [assistant(1500)], threshold: t })).additionalContext, /crossed 1k/);
 });

@@ -43,6 +43,8 @@ for (const agent of AGENTS) {
       const txt = readFileSync(abs, 'utf8');
       const leftover = txt.match(/\{\{[A-Z_]+\}\}/);
       if (leftover) fail('unsubstituted ' + leftover[0] + ' in ' + rel);
+      if (skill.name === 'handoff-continue' && !/load and report, never execute/.test(txt))
+        fail('handoff-continue must carry the no-execute rule: ' + rel);
       if (agent.id === 'gemini') {
         if (!/^description = /m.test(txt) || !/^prompt = '''/m.test(txt) || !txt.trimEnd().endsWith("'''"))
           fail('malformed TOML in ' + rel);
@@ -63,23 +65,31 @@ if (pluginHooks) {
   const nudgeCmd = pluginHooks.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command || '';
   if (!nudgeCmd.includes('${CLAUDE_PLUGIN_ROOT}/hooks/context-nudge.mjs'))
     fail('plugin hooks.json must invoke context-nudge.mjs via ${CLAUDE_PLUGIN_ROOT}');
-  if (!nudgeCmd.includes('HANDOFF_PREPC_CMD=/handoff:prep-continue'))
-    fail('plugin nudge hook must set HANDOFF_PREPC_CMD');
-  const resumeCmd = pluginHooks.hooks?.SessionStart?.[0]?.hooks?.[0]?.command || '';
-  if (!resumeCmd.includes('${CLAUDE_PLUGIN_ROOT}/hooks/session-start-resume.mjs'))
-    fail('plugin hooks.json must invoke session-start-resume.mjs via ${CLAUDE_PLUGIN_ROOT}');
+  if (!nudgeCmd.includes('HANDOFF_CONTINUE_CMD=/handoff:continue'))
+    fail('plugin nudge hook must set HANDOFF_CONTINUE_CMD');
+  if (pluginHooks.hooks?.SessionStart)
+    fail('plugin hooks.json must not register a SessionStart hook (auto-resume was removed)');
 }
 for (const rel of [
   'dist/claude-plugin/hooks/context-nudge.mjs',
-  'dist/claude-plugin/hooks/session-start-resume.mjs',
   'dist/claude-plugin/commands/prep.md',
-  'dist/claude-plugin/commands/prepc.md',
   'dist/claude/hooks/context-nudge.mjs',
-  'dist/claude/hooks/session-start-resume.mjs',
   'dist/claude/commands/handoff-prep.md',
-  'dist/claude/commands/handoff-prepc.md',
 ]) {
   if (!existsSync(join(root, rel))) fail('missing ' + rel);
+}
+// auto-resume artifacts must stay gone
+for (const rel of [
+  'src/handoff-prep-continue.md',
+  'src/hooks/session-start-resume.mjs',
+  'dist/claude/handoff-prep-continue',
+  'dist/claude/hooks/session-start-resume.mjs',
+  'dist/claude/commands/handoff-prepc.md',
+  'dist/claude-plugin/skills/prep-continue',
+  'dist/claude-plugin/hooks/session-start-resume.mjs',
+  'dist/claude-plugin/commands/prepc.md',
+]) {
+  if (existsSync(join(root, rel))) fail('stale auto-resume artifact: ' + rel);
 }
 
 // Marketplace manifest

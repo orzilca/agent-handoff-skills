@@ -1,18 +1,26 @@
 #!/usr/bin/env node
-// Claude Code UserPromptSubmit hook: when context exceeds an absolute token
+// Claude Code UserPromptSubmit hook: when context crosses an absolute token
 // threshold, inject a nudge telling Claude to offer a handoff via AskUserQuestion.
 // Absolute (not %) because quality degrades by token count regardless of window size.
+// Two tiers: a first offer, then one escalated reminder for sessions that ran on.
 // Must never break the session: all failures exit 0 with no output.
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const THRESHOLD = Number(process.env.HANDOFF_NUDGE_TOKENS) > 0 ? Number(process.env.HANDOFF_NUDGE_TOKENS) : 150000;
+const DEFAULT_THRESHOLDS = [200000, 400000];
+const raw = (process.env.HANDOFF_NUDGE_TOKENS || '').trim();
+const parsed = raw
+  .split(',')
+  .map((s) => Number(s.trim()))
+  .filter((n) => n > 0)
+  .sort((a, b) => a - b);
+// explicit 0 disables; anything else unparseable falls back to the defaults
+const THRESHOLDS = raw === '0' ? [] : parsed.length ? parsed : DEFAULT_THRESHOLDS;
 const STATE_DIR = process.env.HANDOFF_NUDGE_STATE_DIR || join(tmpdir(), 'handoff-nudge');
 const TAIL_BYTES = 8 * 1024 * 1024;
 const PREPARE_CMD = process.env.HANDOFF_PREPARE_CMD || 'handoff-prepare';
 const CONTINUE_CMD = process.env.HANDOFF_CONTINUE_CMD || 'handoff-continue';
-const PREPC_CMD = process.env.HANDOFF_PREPC_CMD || 'handoff-prep-continue';
 
 function contextTokens(path) {
   const fd = openSync(path, 'r');
@@ -42,24 +50,30 @@ try {
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const tokens = contextTokens(input.transcript_path);
   if (tokens != null) {
-    const state = join(STATE_DIR, (input.session_id || 'unknown') + '.nudged');
-    if (tokens < THRESHOLD) {
-      // dropped below threshold (compaction/clear) → re-arm
+    // .tier, not the v1.x .nudged: that file held a token count, which would read as a huge tier
+    const state = join(STATE_DIR, (input.session_id || 'unknown') + '.tier');
+    const tier = THRESHOLDS.filter((t) => tokens >= t).length;
+    const fired = existsSync(state) ? Number(readFileSync(state, 'utf8').trim()) || 0 : 0;
+    if (tier === 0) {
+      // dropped below the first threshold (compaction/clear) → re-arm every tier
       if (existsSync(state)) unlinkSync(state);
-    } else if (!existsSync(state)) {
+    } else if (tier > fired) {
       mkdirSync(STATE_DIR, { recursive: true });
-      writeFileSync(state, String(tokens));
+      writeFileSync(state, String(tier));
       const k = (n) => Math.round(n / 1000) + 'k';
+      const escalated = fired > 0; // only claim a prior offer if one actually fired
       console.log(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'UserPromptSubmit',
           additionalContext:
-            `[handoff-skills] Context is ~${k(tokens)} tokens (threshold ${k(THRESHOLD)}). ` +
-            'Long contexts degrade output quality. Before handling this prompt, use the AskUserQuestion tool to offer a session handoff. ' +
-            `Options: "Handoff, continue here" — run the ${PREPC_CMD} skill (writes the handoff and arms auto-resume; after the user clears, the next session picks it up automatically); ` +
-            `"Handoff, resume elsewhere" — run the ${PREPARE_CMD} skill (portable; any agent's ${CONTINUE_CMD} can load it); ` +
+            `[handoff-skills] Context is ~${k(tokens)} tokens (crossed ${k(THRESHOLDS[tier - 1])}). ` +
+            (escalated
+              ? 'This session is now well past the point where output quality degrades, and it was already offered a handoff earlier. Raise it once more, plainly: '
+              : 'Long contexts degrade output quality. ') +
+            'Before handling this prompt, use the AskUserQuestion tool to offer a session handoff. ' +
+            `Options: "Write a handoff" — run the ${PREPARE_CMD} skill, then the user starts a fresh session and runs ${CONTINUE_CMD} there; ` +
             '"Keep going" — continue this session as-is. ' +
-            'If the user declines, respect that and do not ask again this session.',
+            'Do not run either skill until the user picks. If the user declines, respect that and do not ask again at this level.',
         },
       }));
     }
