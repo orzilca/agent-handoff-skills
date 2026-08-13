@@ -52,7 +52,7 @@ npm test         # regenerate dist/, verify outputs, run hook unit tests
 
 Commands are namespaced: `/handoff:prepare` and `/handoff:continue` — with the short alias `/handoff:prep`. The plugin registers one hook:
 
-- `UserPromptSubmit` — measures context from the session transcript; once it crosses **150k tokens** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
+- `UserPromptSubmit` — measures context from the session transcript; at **200k tokens** and again at **400k** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
 
 ### Claude Code — manual (skills only)
 
@@ -123,12 +123,15 @@ Restart your agent (or start a new session) so it picks up the new commands.
 
 ## Auto-detection: how it works and how to tune it
 
-The Claude Code hook reads the session transcript's token usage after each prompt. Past the threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to write a handoff now — and not to run anything until you answer. Decline and it stays quiet for the rest of the session; it re-arms if usage drops (e.g. after compaction or a handoff).
+The Claude Code hook reads the session transcript's token usage after each prompt. When usage crosses a threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to write a handoff now — and not to run anything until you answer.
 
-The threshold is **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so 150k is the right trigger on a 200k *and* a 1M window. Tune it with an environment variable:
+There are **two tiers, and each fires at most once**: an offer at **200k tokens**, and a single escalated reminder at **400k** for sessions that kept going. Decline the first and it stays quiet until 400k; decline that and it's silent for the rest of the session. Both re-arm if usage drops back under 200k (e.g. after compaction or a handoff).
+
+Thresholds are **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so the same numbers apply on a 200k *and* a 1M window. Tune with a comma-separated environment variable:
 
 ```sh
-export HANDOFF_NUDGE_TOKENS=120000   # nudge earlier (default: 150000)
+export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 200000,400000)
+export HANDOFF_NUDGE_TOKENS=250000          # a single tier
 ```
 
 Fail-safe by design: if the transcript format changes or anything errors, the hook exits silently and you simply don't get a nudge — your session is never affected.
