@@ -28,7 +28,7 @@ Capture and resume are **separate, explicit commands**; the context hook only *s
 
 ## Why
 
-Long sessions degrade: quality falls off with the *absolute* amount of accumulated context (not the % of the window — a 1M-token window slops just as early), and compaction drops the *why* behind decisions. Starting fresh throws away everything. These skills give you a deliberate seam: dump the state you actually need into a file that survives the reset, then rehydrate a clean session from it. The handoff is written for an agent with **zero** memory of the prior session — telegraphic and dense, so it doesn't waste the fresh window it's meant to save.
+Long sessions degrade: quality falls off with the *absolute* amount of accumulated context (a gradient tied to token count, not a cliff at some % of the window), and compaction drops the *why* behind decisions. Starting fresh throws away everything. These skills give you a deliberate seam: dump the state you actually need into a file that survives the reset, then rehydrate a clean session from it. The handoff is written for an agent with **zero** memory of the prior session — telegraphic and dense, so it doesn't waste the fresh window it's meant to save.
 
 ## How it's built
 
@@ -52,7 +52,7 @@ npm test         # regenerate dist/, verify outputs, run hook unit tests
 
 Commands are namespaced: `/handoff:prepare` and `/handoff:continue` — with the short alias `/handoff:prep`. The plugin registers one hook:
 
-- `UserPromptSubmit` — measures context from the session transcript; at **300k tokens** and again at **500k** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
+- `UserPromptSubmit` — measures context from the session transcript; at **300k tokens** Claude mentions in one closing line that a handoff is available; at **500k** (configurable, see below) it asks, after finishing your request, whether to write one or keep going.
   Main thread only: silent inside subagents and in desktop sessions spawned by another session (`spawnedFrom`).
 
 ### Claude Code — manual (skills only)
@@ -126,9 +126,9 @@ Restart your agent (or start a new session) so it picks up the new commands.
 
 The Claude Code hook reads the session transcript's token usage after each prompt. When usage crosses a threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to write a handoff now — and not to run anything until you answer.
 
-There are **two tiers, and each fires at most once**: an offer at **300k tokens**, and a single escalated reminder at **500k** for sessions that kept going. Decline the first and it stays quiet until 500k; decline that and it's silent for the rest of the session. Both re-arm if usage drops back under 300k (e.g. after compaction or a handoff).
+There are **two tiers, and each fires at most once**: a one-line mention at **300k tokens** (your request is handled normally, nothing blocks), and a single question at **500k** for sessions that kept going. Answer "Keep going" and it's silent for the rest of the session. Both re-arm if usage drops back under 300k (e.g. after compaction or a handoff); readings from failed API responses and stale pre-compaction usage are ignored.
 
-Thresholds are **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so the same numbers apply on a 200k *and* a 1M window. Tune with a comma-separated environment variable:
+Thresholds are **absolute tokens, not a percentage** — degradation tracks total accumulated context, not window size. The defaults assume a 1M window: on a 200k window (e.g. models without `[1m]`, or `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`) auto-compact runs first and the nudge never fires, so lower the thresholds there. Prefer compaction instead? `/autocompact 500k` is the built-in alternative. Tune with a comma-separated environment variable:
 
 ```sh
 export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 300000,500000)

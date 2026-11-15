@@ -45,10 +45,19 @@ function contextTokens(path) {
     for (let i = lines.length - 1; i >= 0; i--) {
       let entry;
       try { entry = JSON.parse(lines[i]); } catch { continue; }
-      if (entry.type !== 'assistant' || entry.isSidechain) continue;
+      if (entry.isSidechain) continue;
+      // compacted since the last response: its usage is pre-compaction, so trust the boundary instead
+      if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+        const post = entry.compactMetadata && entry.compactMetadata.postTokens;
+        return typeof post === 'number' ? post : null;
+      }
+      if (entry.type !== 'assistant') continue;
+      // API-error entries carry all-zero usage; reading them as 0 would re-arm and re-nudge
+      if (entry.isApiErrorMessage || (entry.message && entry.message.model === '<synthetic>')) continue;
       const u = entry.message && entry.message.usage;
       if (u && typeof u.input_tokens === 'number') {
-        return u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+        const total = u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+        if (total > 0) return total;
       }
     }
     return null;
@@ -74,18 +83,19 @@ try {
       writeFileSync(state, String(tier));
       const k = (n) => Math.round(n / 1000) + 'k';
       const escalated = fired > 0; // only claim a prior offer if one actually fired
+      const ask = THRESHOLDS.length > 1 && tier === THRESHOLDS.length; // only the top tier asks
+      const head = `[handoff-skills] This session's context is ~${k(tokens)} tokens (past the ${k(THRESHOLDS[tier - 1])} handoff threshold). `;
+      const body = ask
+        ? (escalated ? 'A handoff was already mentioned earlier in this session. ' : '') +
+          'The user wants one question about it at this point: after completing the current request, ask with AskUserQuestion whether to hand off. ' +
+          `Options: "Write a handoff" (runs ${PREPARE_CMD}; the user then starts a fresh session and runs ${CONTINUE_CMD}) and "Keep going". ` +
+          'Neither skill runs until the user picks one, and a "Keep going" answer is final for this session.'
+        : 'The user wants the current request handled normally, with one short closing line noting that ' +
+          `${PREPARE_CMD} can capture this session for a fresh one. It is the user's call; the skill is not run unless they ask.`;
       console.log(JSON.stringify({
         hookSpecificOutput: {
           hookEventName: 'UserPromptSubmit',
-          additionalContext:
-            `[handoff-skills] Context is ~${k(tokens)} tokens (crossed ${k(THRESHOLDS[tier - 1])}). ` +
-            (escalated
-              ? 'This session is now well past the point where output quality degrades, and it was already offered a handoff earlier. Raise it once more, plainly: '
-              : 'Long contexts degrade output quality. ') +
-            'Before handling this prompt, use the AskUserQuestion tool to offer a session handoff. ' +
-            `Options: "Write a handoff" — run the ${PREPARE_CMD} skill, then the user starts a fresh session and runs ${CONTINUE_CMD} there; ` +
-            '"Keep going" — continue this session as-is. ' +
-            'Do not run either skill until the user picks. If the user declines, respect that and do not ask again at this level.',
+          additionalContext: head + body,
         },
       }));
     }
