@@ -3,12 +3,13 @@
 // threshold, inject a nudge telling Claude to offer a handoff via AskUserQuestion.
 // Absolute (not %) because quality degrades by token count regardless of window size.
 // Two tiers: a first offer, then one escalated reminder for sessions that ran on.
+// Main thread only: silent in subagents and in desktop sessions spawned by another session.
 // Must never break the session: all failures exit 0 with no output.
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 
-const DEFAULT_THRESHOLDS = [200000, 400000];
+const DEFAULT_THRESHOLDS = [300000, 500000];
 const raw = (process.env.HANDOFF_NUDGE_TOKENS || '').trim();
 const parsed = raw
   .split(',')
@@ -21,6 +22,16 @@ const STATE_DIR = process.env.HANDOFF_NUDGE_STATE_DIR || join(tmpdir(), 'handoff
 const TAIL_BYTES = 8 * 1024 * 1024;
 const PREPARE_CMD = process.env.HANDOFF_PREPARE_CMD || 'handoff-prepare';
 const CONTINUE_CMD = process.env.HANDOFF_CONTINUE_CMD || 'handoff-continue';
+const DESKTOP_SESSIONS_DIR = process.env.HANDOFF_DESKTOP_SESSIONS_DIR
+  || join(homedir(), 'Library', 'Application Support', 'Claude', 'claude-code-sessions');
+
+function isSpawnedDesktopSession() {
+  const { CLAUDE_CODE_HOST_SESSION_ID: id, CLAUDE_CODE_ACCOUNT_UUID: acct, CLAUDE_CODE_ORGANIZATION_UUID: org } = process.env;
+  if (!id || !acct || !org) return false;
+  const record = join(DESKTOP_SESSIONS_DIR, acct, org, id + '.json');
+  if (!existsSync(record)) return false;
+  return Boolean(JSON.parse(readFileSync(record, 'utf8')).spawnedFrom);
+}
 
 function contextTokens(path) {
   const fd = openSync(path, 'r');
@@ -48,6 +59,7 @@ function contextTokens(path) {
 
 try {
   const input = JSON.parse(readFileSync(0, 'utf8'));
+  if (input.agent_id || isSpawnedDesktopSession()) process.exit(0);
   const tokens = contextTokens(input.transcript_path);
   if (tokens != null) {
     // .tier, not the v1.x .nudged: that file held a token count, which would read as a huge tier

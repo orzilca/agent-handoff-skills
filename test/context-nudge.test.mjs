@@ -21,17 +21,24 @@ beforeEach(() => {
   stateDir = join(dir, 'state');
 });
 
-function run({ lines, sessionId = 's1', threshold = 1000, transcriptPath, stdin }) {
+function run({ lines, sessionId = 's1', threshold = 1000, transcriptPath, stdin, input = {}, desktop }) {
   let path = transcriptPath;
   if (path === undefined) {
     path = join(dir, 'transcript.jsonl');
     writeFileSync(path, lines.join('\n') + '\n');
   }
-  const env = { ...process.env, HANDOFF_NUDGE_STATE_DIR: stateDir };
+  const env = { ...process.env, HANDOFF_NUDGE_STATE_DIR: stateDir, HANDOFF_DESKTOP_SESSIONS_DIR: join(dir, 'desktop') };
+  for (const k of ['CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_ACCOUNT_UUID', 'CLAUDE_CODE_ORGANIZATION_UUID']) delete env[k];
+  if (desktop) {
+    const recDir = join(dir, 'desktop', 'acct', 'org');
+    mkdirSync(recDir, { recursive: true });
+    writeFileSync(join(recDir, 'local_x.json'), JSON.stringify(desktop));
+    Object.assign(env, { CLAUDE_CODE_HOST_SESSION_ID: 'local_x', CLAUDE_CODE_ACCOUNT_UUID: 'acct', CLAUDE_CODE_ORGANIZATION_UUID: 'org' });
+  }
   if (threshold === null) delete env.HANDOFF_NUDGE_TOKENS;
   else env.HANDOFF_NUDGE_TOKENS = [].concat(threshold).join(',');
   const res = spawnSync(process.execPath, [script], {
-    input: stdin ?? JSON.stringify({ session_id: sessionId, transcript_path: path }),
+    input: stdin ?? JSON.stringify({ session_id: sessionId, transcript_path: path, ...input }),
     encoding: 'utf8',
     env,
   });
@@ -115,11 +122,23 @@ test('threshold env override respected', () => {
   assert.match(run({ lines: [assistant(150000)], threshold: 100000 }), /additionalContext/);
 });
 
-test('defaults to 200k then 400k', () => {
-  assert.equal(run({ lines: [assistant(199000)], threshold: null }), '');
-  assert.match(parseNudge(run({ lines: [assistant(210000)], threshold: null })).additionalContext, /crossed 200k/);
-  assert.equal(run({ lines: [assistant(399000)], threshold: null }), '', 'no second nudge below 400k');
-  assert.match(parseNudge(run({ lines: [assistant(410000)], threshold: null })).additionalContext, /crossed 400k/);
+test('defaults to 300k then 500k', () => {
+  assert.equal(run({ lines: [assistant(299000)], threshold: null }), '');
+  assert.match(parseNudge(run({ lines: [assistant(310000)], threshold: null })).additionalContext, /crossed 300k/);
+  assert.equal(run({ lines: [assistant(499000)], threshold: null }), '', 'no second nudge below 500k');
+  assert.match(parseNudge(run({ lines: [assistant(510000)], threshold: null })).additionalContext, /crossed 500k/);
+});
+
+test('silent inside a subagent', () => {
+  assert.equal(run({ lines: [assistant(1500)], input: { agent_id: 'a1', agent_type: 'Explore' } }), '');
+});
+
+test('silent in a desktop session spawned by another session', () => {
+  assert.equal(run({ lines: [assistant(1500)], desktop: { spawnedFrom: { sessionId: 'local_parent' } } }), '');
+});
+
+test('fires in a top-level desktop session', () => {
+  assert.match(run({ lines: [assistant(1500)], desktop: { sessionId: 'local_x' } }), /additionalContext/);
 });
 
 test('second tier nudges again, escalated', () => {

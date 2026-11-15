@@ -52,7 +52,8 @@ npm test         # regenerate dist/, verify outputs, run hook unit tests
 
 Commands are namespaced: `/handoff:prepare` and `/handoff:continue` — with the short alias `/handoff:prep`. The plugin registers one hook:
 
-- `UserPromptSubmit` — measures context from the session transcript; at **200k tokens** and again at **400k** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
+- `UserPromptSubmit` — measures context from the session transcript; at **300k tokens** and again at **500k** (configurable, see below) Claude asks whether to write a handoff now, or keep going.
+  Main thread only: silent inside subagents and in desktop sessions spawned by another session (`spawnedFrom`).
 
 ### Claude Code — manual (skills only)
 
@@ -125,12 +126,12 @@ Restart your agent (or start a new session) so it picks up the new commands.
 
 The Claude Code hook reads the session transcript's token usage after each prompt. When usage crosses a threshold it injects a note telling Claude to *ask you* (via a question dialog) whether to write a handoff now — and not to run anything until you answer.
 
-There are **two tiers, and each fires at most once**: an offer at **200k tokens**, and a single escalated reminder at **400k** for sessions that kept going. Decline the first and it stays quiet until 400k; decline that and it's silent for the rest of the session. Both re-arm if usage drops back under 200k (e.g. after compaction or a handoff).
+There are **two tiers, and each fires at most once**: an offer at **300k tokens**, and a single escalated reminder at **500k** for sessions that kept going. Decline the first and it stays quiet until 500k; decline that and it's silent for the rest of the session. Both re-arm if usage drops back under 300k (e.g. after compaction or a handoff).
 
 Thresholds are **absolute tokens, not a percentage** — degradation tracks total accumulated context regardless of window size, so the same numbers apply on a 200k *and* a 1M window. Tune with a comma-separated environment variable:
 
 ```sh
-export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 200000,400000)
+export HANDOFF_NUDGE_TOKENS=150000,300000   # nudge earlier (default: 300000,500000)
 export HANDOFF_NUDGE_TOKENS=250000          # a single tier
 export HANDOFF_NUDGE_TOKENS=0               # off, without uninstalling the hook
 ```
