@@ -53,6 +53,7 @@ Proposed next steps (from the handoff, not started):
 
 Watch out for:
 - {gotchas that would change how a step is done}
+- {dead-ends: already tried, don't retry}
 
 Needs your decision:
 - {open questions}
@@ -67,5 +68,5 @@ If the handoff records open questions, say plainly that they should be settled b
 - Reading the handoff and immediately doing step 1 → this is the failure this skill exists to prevent. Brief, then stop.
 - "Just a quick look at the code first" → that is starting work. Read the handoff, nothing else.
 - Re-verifying the previous session's claims before briefing → wasted tokens; report the handoff's own `verified` section as-is and let the user decide what needs rechecking.
-- Burying `gotchas` / `open-questions` → they are the reason the handoff exists; surface them in the briefing.
+- Burying `gotchas` / `dead-ends` / `open-questions` → they are the reason the handoff exists; surface them in the briefing.
 - Silently picking one when several names match → say which you chose and why (newest).

@@ -16,7 +16,7 @@ Capture the current session into a handoff file a fresh session can resume from.
 
 ## Workflow
 
-1. **Gather from the conversation, not just the disk**: goal, what was done and why, dead ends, what broke, what's open. The diff is on disk; the reasoning only exists in this context — that is the part worth saving.
+1. **Gather from the conversation, not just the disk**: goal, what was done and why, dead ends, what broke, what's open, which files mattered (including ones only read). The diff is on disk; the reasoning only exists in this context — that is the part worth saving.
 2. **Git state** — only if a git repo: `git status --short` and `git log --oneline -5` (single commands, no pipes). Otherwise skip.
 3. **Write the file** to `.handoff/{timestamp}-{slug}.md` in the format below.
    - `mkdir -p .handoff/` first. Timestamp: `date +%Y%m%d-%H%M%S`. Slug: 2-4 distinctive kebab-case words (/handoff:continue matches on it).
@@ -31,7 +31,7 @@ The file is read by an agent with **zero** memory of this session, not by a huma
 - **Reference, don't restate.** `path:line`, never pasted file contents.
 - **Why over what.** The diff shows what changed; record why, and what to watch out for.
 - **Omit any empty section.** No "N/A", no placeholder rows.
-- **Target ≤60 lines. Hard cap 100.** If it runs long, cut prose — never cut `next-steps`, `gotchas`, or `open-questions`.
+- **Target ≤60 lines. Hard cap 100.** If it runs long, cut prose — never cut `next-steps`, `dead-ends`, `gotchas`, or `open-questions`.
 - **Redact secrets.** No keys, tokens, passwords, PII.
 
 Write like this:
@@ -67,8 +67,14 @@ goal: {1-2 sentences}
 ## changes
 - {A|M|D} {path:line} — {why}
 
+## key-files
+- {path:line} — {why it matters; files read but not changed — skip ones already in changes}
+
 ## decisions
 - {decision} — {why}; rejected: {alternative — why not}
+
+## dead-ends
+- {approach tried} — {why it failed / symptom}
 
 ## verified
 - works: {behavior} — {how verified}
@@ -76,7 +82,7 @@ goal: {1-2 sentences}
 - broken: {what} — {symptom}
 
 ## gotchas
-- {fragile assumption, env quirk, dead end already tried}
+- {fragile assumption, env quirk, sharp edge}
 
 ## git
 - branch: {name}
@@ -105,6 +111,6 @@ Or target this one explicitly: /handoff:continue {slug}
 
 - Doing "one last fix" before writing → the handoff no longer matches the tree. Write first; the next session does the work.
 - Padding the file with prose → the next session pays for every token. Telegraphic, always.
-- Summarizing only file changes → next session redoes abandoned approaches. Capture the why and the dead ends.
+- Summarizing only file changes → next session redoes abandoned approaches. Capture the why in `decisions` and failed attempts in `dead-ends`.
 - Claiming context is cleared → you can't; only the user can.
 - Vague slug → `/handoff:continue <name>` can't find it.
