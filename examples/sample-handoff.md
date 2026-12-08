@@ -22,10 +22,18 @@ goal: Per-user rate limiting on the public REST API (100 req/min per API key, sl
 - M `src/router.ts:42` — mounted limiter on `/v1/search` only
 - M `src/config.ts:18` — added `RATE_LIMIT_RPM` (default 100)
 
+## key-files
+- `src/db/pool.ts:12` — pool max=20; the limit this whole change protects
+- `src/middleware/auth.ts:30` — sets `req.apiKey`; limiter must mount after it
+
 ## decisions
 - sliding window — fixed-window doubles burst at boundary; rejected: token bucket (overkill)
 - Redis (existing instance) — survives restarts, shared across replicas; rejected: in-memory
 - key on API key, not IP — IPs shared behind NAT
+
+## dead-ends
+- `express-rate-limit` package — no sliding window with Redis store; dropped
+- Redis `INCR`+`EXPIRE` — is fixed-window under the hood; replaced with sorted-set
 
 ## verified
 - works: `/v1/search` returns 429 after 100 req/min — curl loop via `scripts/hammer.sh`
